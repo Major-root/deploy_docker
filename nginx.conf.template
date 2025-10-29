@@ -1,0 +1,60 @@
+upstream backend {
+    # Active pool configuration based on ACTIVE_POOL env variable
+    server ${BLUE_UPSTREAM} max_fails=2 fail_timeout=5s;
+    server ${GREEN_UPSTREAM} backup;
+}
+
+server {
+    listen 80;
+    server_name localhost;
+
+    # Proxy settings for failover
+    proxy_connect_timeout 2s;
+    proxy_send_timeout 3s;
+    proxy_read_timeout 3s;
+    proxy_next_upstream error timeout http_500 http_502 http_503 http_504;
+    proxy_next_upstream_tries 2;
+    
+    # Preserve upstream headers
+    proxy_pass_request_headers on;
+    
+    location / {
+        proxy_pass http://backend;
+        proxy_http_version 1.1;
+        
+        # Forward client information
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        
+        # Don't buffer responses for faster failover
+        proxy_buffering off;
+        
+        # Ensure app headers are forwarded to client
+        proxy_pass_header X-App-Pool;
+        proxy_pass_header X-Release-Id;
+    }
+    
+    location /version {
+        proxy_pass http://backend/version;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        
+        proxy_buffering off;
+        proxy_pass_header X-App-Pool;
+        proxy_pass_header X-Release-Id;
+    }
+    
+    location /healthz {
+        proxy_pass http://backend/healthz;
+        proxy_http_version 1.1;
+        
+        proxy_set_header Host $host;
+        
+        proxy_buffering off;
+    }
+}
